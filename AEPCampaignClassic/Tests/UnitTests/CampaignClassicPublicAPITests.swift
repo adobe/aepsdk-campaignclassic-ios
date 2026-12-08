@@ -12,6 +12,7 @@
 @testable import AEPCore
 @testable import AEPCampaignClassic
 import AEPServices
+import AEPTestUtils
 import XCTest
 
 class CampaignClassicPublicAPITests: XCTestCase {

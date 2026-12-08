@@ -12,6 +12,7 @@
 
 @testable import AEPCore
 @testable import AEPServices
+import AEPTestUtils
 @testable import AEPCampaignClassic
 import Foundation
 import XCTest
