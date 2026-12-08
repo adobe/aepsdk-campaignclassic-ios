@@ -12,6 +12,7 @@
 import XCTest
 import AEPCore
 import AEPServices
+import AEPTestUtils
 @testable import AEPCampaignClassic
 
 final class CampaignClassicRegistrationManagerTests: XCTestCase {
