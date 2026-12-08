@@ -109,6 +109,11 @@ check-version:
 test-SPM-integration:
 	(sh ./script/test-SPM.sh)
 
+# Verifies Package.swift ships no test code, every test file is in the SPM test project and
+# the framework project compiles the same sources as Package.swift.
+check-test-setup:
+	(sh ./Script/check-test-setup.sh)
+
 build-swift6:
 	xcodebuild build -workspace $(PROJECT_NAME).xcworkspace -scheme $(PROJECT_NAME) -destination 'generic/platform=iOS Simulator' AEPCAMPAIGNCLASSIC_SWIFT_VERSION=6.0
 
