@@ -170,8 +170,8 @@
 		3D10A5EC262581650049BDA1 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
-				LastSwiftUpdateCheck = 1320;
-				LastUpgradeCheck = 1220;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
 				TargetAttributes = {
 					3D10A5F4262581650049BDA1 = {
 						CreatedOnToolsVersion = 12.2;
