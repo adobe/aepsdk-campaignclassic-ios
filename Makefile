@@ -2,6 +2,15 @@ export EXTENSION_NAME = AEPCampaignClassic
 PROJECT_NAME = $(EXTENSION_NAME)
 TARGET_NAME_XCFRAMEWORK = $(EXTENSION_NAME).xcframework
 SCHEME_NAME_XCFRAMEWORK = AEPCampaignClassic
+
+# Tests run from the SPM test project. AEPCampaignClassic is the local package; AEPCore and
+# AEPTestUtils are resolved by URL.
+TEST_PROJECT = TestApps/AEPCampaignClassicSPMTests/AEPCampaignClassicSPMTests.xcodeproj
+# All sample apps live in one SPM project (AEPCampaignClassic local, other AEP packages by URL).
+SAMPLE_APPS_PROJECT = TestApps/AEPCampaignClassicTestApps.xcodeproj
+SAMPLE_APP_SCHEMES = TestApp TestAppObjC
+TEST_DERIVED_DATA ?= build/out
+
 CURR_DIR := ${CURDIR}
 
 # AEPCampaignClassic.xcodeproj builds the release XCFramework against the released core XCFrameworks.
@@ -16,38 +25,19 @@ SIMULATOR_ARCHIVE_PATH = $(CURR_DIR)/build/ios_simulator.xcarchive/Products/Libr
 SIMULATOR_ARCHIVE_DSYM_PATH = $(CURR_DIR)/build/ios_simulator.xcarchive/dSYMs/
 IOS_ARCHIVE_PATH = $(CURR_DIR)/build/ios.xcarchive/Products/Library/Frameworks/
 IOS_ARCHIVE_DSYM_PATH = $(CURR_DIR)/build/ios.xcarchive/dSYMs/
-IOS_DESTINATION = 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0'
 
-lint-autocorrect:
-	./Pods/SwiftLint/swiftlint --fix
+# Values with defaults
+IOS_DEVICE_NAME ?= iPhone 18 Pro
+# If OS version is set to empty, uses the first device name match in the list of available simulators
+IOS_VERSION ?= 27.0
+ifeq ($(strip $(IOS_VERSION)),)
+    IOS_DESTINATION = "platform=iOS Simulator,name=$(IOS_DEVICE_NAME)"
+else
+    IOS_DESTINATION = "platform=iOS Simulator,name=$(IOS_DEVICE_NAME),OS=$(IOS_VERSION)"
+endif
 
-lint:
-	./Pods/SwiftLint/swiftlint lint Sources TestApps
+setup: setup-deps
 
-check-format:
-	swiftformat --lint AEPCampaignClassic/Sources --swiftversion 5.10
-	
-format:
-	swiftformat AEPCampaignClassic/Sources --swiftversion 5.10
-
-pod-install:
-	(pod install --repo-update)
-
-ci-pod-install:
-	(bundle exec pod install --repo-update)
-
-pod-repo-update:
-	(pod repo update)
-
-install-swiftformat:
-	HOMEBREW_NO_AUTO_UPDATE=1 brew install swiftformat && brew cleanup swiftformat 
-
-pod-update: pod-repo-update
-	(pod update)
-
-open:
-	open $(PROJECT_NAME).xcworkspace
-	
 # Downloads the pinned core release XCFrameworks into $(DEPS_DIR). Re-downloads when AEPCORE_VERSION changes.
 setup-deps:
 	@if [ "$$(cat "$(DEPS_DIR)/.version" 2>/dev/null)" = "$(AEPCORE_VERSION)" ]; then \
@@ -70,11 +60,54 @@ clean-deps:
 clean:
 	rm -rf build
 
-test: clean
+open: setup-deps
+	open $(PROJECT_NAME).xcodeproj
+
+open-tests:
+	open $(TEST_PROJECT)
+
+open-app:
+	open $(SAMPLE_APPS_PROJECT)
+
+lint-autocorrect:
+	swiftlint --fix
+
+# .swiftlint.yml limits linting to AEPCampaignClassic/Sources.
+lint:
+	swiftlint lint
+
+check-format:
+	swiftformat --lint AEPCampaignClassic/Sources --swiftversion 5.10
+
+format:
+	swiftformat AEPCampaignClassic/Sources --swiftversion 5.10
+
+install-swiftformat:
+	HOMEBREW_NO_AUTO_UPDATE=1 brew install swiftformat && brew cleanup swiftformat
+
+# AEPCampaignClassic supports iOS only (Package.swift declares no tvOS platform).
+test: unit-test-ios functional-test-ios
+
+unit-test-ios:
 	@echo "######################################################################"
-	@echo "### Testing iOS"
+	@echo "### Unit Testing iOS"
 	@echo "######################################################################"
-	xcodebuild -test-iterations 3 -retry-tests-on-failure test -workspace $(PROJECT_NAME).xcworkspace -scheme $(PROJECT_NAME) -destination $(IOS_DESTINATION) -derivedDataPath build/out -resultBundlePath build/$(PROJECT_NAME).xcresult -enableCodeCoverage YES
+	rm -rf build/UnitTests.xcresult
+	xcodebuild -test-iterations 3 -retry-tests-on-failure test -project $(TEST_PROJECT) -scheme "UnitTests" -destination $(IOS_DESTINATION) -derivedDataPath "$(TEST_DERIVED_DATA)" -resultBundlePath build/UnitTests.xcresult -enableCodeCoverage YES
+
+functional-test-ios:
+	@echo "######################################################################"
+	@echo "### Functional Testing iOS"
+	@echo "######################################################################"
+	rm -rf build/FunctionalTests.xcresult
+	xcodebuild -test-iterations 3 -retry-tests-on-failure test -project $(TEST_PROJECT) -scheme "FunctionalTests" -destination $(IOS_DESTINATION) -derivedDataPath "$(TEST_DERIVED_DATA)" -resultBundlePath build/FunctionalTests.xcresult -enableCodeCoverage YES
+
+# Standard target names called by the aepsdk-commons SPM workflow.
+integration-test-ios:
+	@echo "AEPCampaignClassic has no integration test bundle; skipping $@."
+
+unit-test-tvos functional-test-tvos integration-test-tvos:
+	@echo "AEPCampaignClassic supports iOS only; skipping $@."
 
 archive: _archive
 
@@ -92,39 +125,51 @@ zip:
 	cd build && zip -r -X $(PROJECT_NAME).xcframework.zip $(PROJECT_NAME).xcframework/
 	swift package compute-checksum build/$(PROJECT_NAME).xcframework.zip
 
-latest-version:
-	(which jq)
-	(pod spec cat AEPCampaignClassic | jq '.version' | tr -d '"')
+# Builds every sample app scheme of the sample app project.
+build-sample-apps:
+	@echo "######################################################################"
+	@echo "### Building sample apps (SPM)"
+	@echo "######################################################################"
+	for scheme in $(SAMPLE_APP_SCHEMES); do \
+		xcodebuild build -project $(SAMPLE_APPS_PROJECT) -scheme $$scheme -destination "generic/platform=iOS Simulator" -derivedDataPath "$(TEST_DERIVED_DATA)" CODE_SIGNING_ALLOWED=NO || exit 1; \
+	done
 
-version-podspec-local:
-	(which jq)
-	(pod ipc spec AEPCampaignClassic.podspec | jq '.version' | tr -d '"')
+build-app: build-sample-apps
 
 version-source-code:
 	(cat ./AEPCampaignClassic/Sources/CampaignClassicConstants.swift | egrep '\s*EXTENSION_VERSION\s*=\s*\"(.*)\"' | ruby -e "puts gets.scan(/\"(.*)\"/)[0] " | tr -d '"')
 
+# Usage: make check-version VERSION=1.0.0
 check-version:
-	(sh ./script/version.sh $(VERSION))
+	(sh ./Script/version.sh $(VERSION))
 
 test-SPM-integration:
-	(sh ./script/test-SPM.sh)
+	(sh ./Script/test-SPM.sh)
 
 # Verifies Package.swift ships no test code, every test file is in the SPM test project and
 # the framework project compiles the same sources as Package.swift.
 check-test-setup:
 	(sh ./Script/check-test-setup.sh)
 
-build-swift6:
-	xcodebuild build -workspace $(PROJECT_NAME).xcworkspace -scheme $(PROJECT_NAME) -destination 'generic/platform=iOS Simulator' AEPCAMPAIGNCLASSIC_SWIFT_VERSION=6.0
+# Builds the AEPCampaignClassic framework target in Swift 6 language mode. AEPCAMPAIGNCLASSIC_SWIFT_VERSION
+# is only read by that target, so the prebuilt core XCFrameworks keep their own modes.
+build-swift6: setup-deps
+	xcodebuild build -project $(PROJECT_NAME).xcodeproj -scheme $(PROJECT_NAME) -destination "generic/platform=iOS Simulator" -derivedDataPath "$(TEST_DERIVED_DATA)-swift6" AEPCAMPAIGNCLASSIC_SWIFT_VERSION=6.0 ADB_SKIP_LINT=YES
 
+# Compiles a Swift 6 consumer that calls the public completion-handler APIs with
+# plain closures from @MainActor code (protects the @Sendable contract).
 test-swift6-consumer:
 	(sh ./Script/test-swift6-consumer.sh)
 
+# Verifies the package still builds with the minimum supported toolchain (run on Xcode 15.4 in CI).
+# Uses `swift build` because `xcodebuild -scheme` opens AEPCampaignClassic.xcodeproj when it sits next to Package.swift.
 build-min-toolchain:
-	xcodebuild build -workspace $(PROJECT_NAME).xcworkspace -scheme $(PROJECT_NAME) -destination 'generic/platform=iOS Simulator'
+	swift build --scratch-path build/min-toolchain-ios --sdk "$$(xcrun --sdk iphonesimulator --show-sdk-path)" --triple arm64-apple-ios15.0-simulator
+
+# CocoaPods is no longer supported. These no-op targets are kept until aepsdk-commons is fixed:
+# the shared workflows (ios-setup-dependencies-action, ios-release.yml) still call them.
+ci-pod-install:
+	@echo "CocoaPods is no longer supported; skipping pod install."
 
 test-podspec:
-	(sh ./script/test-podspec.sh)
-
-pod-lint:
-	(pod lib lint --allow-warnings --verbose --swift-version=5.10)
+	@echo "CocoaPods is no longer supported; skipping podspec verification."
