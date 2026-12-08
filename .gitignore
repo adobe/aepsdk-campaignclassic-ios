@@ -29,6 +29,10 @@ DerivedData/
 *.dSYM.zip
 *.dSYM
 
+# Only the root Package.resolved is ignored (a library must not pin its consumers);
+# the test and sample app projects commit theirs.
+/Package.resolved
+
 ## Playgrounds
 timeline.xctimeline
 playground.xcworkspace
@@ -94,3 +98,6 @@ iOSInjectionProject/
 *.log
 
 Pods/
+
+## Released dependency XCFrameworks downloaded by `make setup-deps`
+.deps/
